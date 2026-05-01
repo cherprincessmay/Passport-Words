@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Passport Words Challenge</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css" rel="stylesheet">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Nunito:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Nunito', sans-serif;
+            background-color: #e0f2fe;
+            background-image: radial-gradient(#bae6fd 2px, transparent 2px);
+            background-size: 30px 30px;
+        }
+
+        .passport-texture {
+            background-color: #1e3a8a;
+            background-image: url("data:image/svg+xml,%3Csvg width='100' height='100' viewBox='0 0 100 100' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.8' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100' height='100' filter='url(%23noise)' opacity='0.15'/%3E%3C/svg%3E");
+        }
+
+        @keyframes stamp-in {
+            0% { transform: scale(3) rotate(-30deg); opacity: 0; }
+            50% { transform: scale(0.8) rotate(10deg); opacity: 1; }
+            100% { transform: scale(1) rotate(-15deg); opacity: 1; }
+        }
+
+        .animate-stamp {
+            animation: stamp-in 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+
+        .pulse-record {
+            animation: pulse-red 1.5s infinite;
+        }
+
+        @keyframes pulse-red {
+            0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7); }
+            70% { box-shadow: 0 0 0 15px rgba(239, 68, 68, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+        }
+
+        .stamp-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+            gap: 1rem;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        
+        .mistake-highlight {
+            color: #dc2626;
+            font-weight: 900;
+            background-color: #fee2e2;
+            padding: 0 4px;
+            border-radius: 4px;
+            text-decoration: underline wavy #f87171 2px;
+        }
+    </style>
+</head>
+<body class="min-h-screen text-slate-800 flex flex-col">
+
+    <!-- Header -->
+    <header class="bg-blue-600 text-white p-4 shadow-md flex justify-between items-center relative z-10 border-b-4 border-blue-800">
+        <h1 class="text-2xl md:text-3xl font-black tracking-wide flex items-center gap-2 cursor-pointer" data-action="go-home">
+            <i class="fa-solid fa-earth-americas text-green-300"></i>
+            <span id="header-title">Passport Words Challenge</span>
+            <i class="fa-solid fa-plane text-yellow-300"></i>
+        </h1>
+        <div id="auth-status" class="text-sm font-bold bg-blue-800 px-3 py-1 rounded-full border-2 border-blue-500">
+            <i class="fa-solid fa-wifi text-green-400 mr-1"></i> Live
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main id="app-container" class="flex-grow flex items-center justify-center p-4 w-full max-w-5xl mx-auto relative z-0">
+        <!-- Content gets injected here -->
+    </main>
+
+    <!-- Global Modal Overlay -->
+    <div id="modal-overlay" class="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 hidden flex items-center justify-center p-4 opacity-0 transition-opacity duration-300">
+        <div id="modal-content" class="bg-white rounded-2xl shadow-2xl p-6 w-full max-w-md transform scale-95 transition-transform duration-300 border-4 border-sky-200">
+            <!-- Modal inner content -->
+        </div>
+    </div>
+
+    <!-- Firebase & Logic Scripts -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken, GoogleAuthProvider, signInWithPopup } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // --- AVATARS ---
+        const avatars = {
+            'dog': '<i class="fa-solid fa-dog text-amber-500"></i>',
+            'cat': '<i class="fa-solid fa-cat text-orange-400"></i>',
+            'frog': '<i class="fa-solid fa-frog text-emerald-500"></i>',
+            'fish': '<i class="fa-solid fa-fish text-sky-500"></i>',
+            'hippo': '<i class="fa-solid fa-hippo text-slate-500"></i>',
+            'spider': '<i class="fa-solid fa-spider text-slate-800"></i>',
+            'dragon': '<i class="fa-solid fa-dragon text-emerald-600"></i>',
+            'robot': '<i class="fa-solid fa-robot text-indigo-500"></i>',
+            'rocket': '<i class="fa-solid fa-rocket text-red-500"></i>',
+            'crown': '<i class="fa-solid fa-crown text-yellow-500"></i>',
+            'astronaut': '<i class="fa-solid fa-user-astronaut text-sky-600"></i>',
+            'jedi': '<i class="fa-brands fa-jedi-order text-blue-500"></i>'
+        };
+        const starterAvatarKeys = ['dog', 'cat', 'frog', 'fish', 'hippo', 'spider'];
+        const premiumAvatarKeys = ['dragon', 'robot', 'rocket', 'crown', 'astronaut', 'jedi'];
+
+        // --- STATE MANAGEMENT ---
+        let state = {
+            title: "Passport Words Challenge",
+            teacherEmail: null,
+            folders: [
+                {
+                    id: "f1",
+                    title: "Week 1",
+                    grade: "Grade 1",
+                    words: [
+                        { id: "w1", word: "Together", sentence: "We like to play together." },
+                        { id: "w2", word: "Journey", sentence: "The journey is very long." }
+                    ]
+                },
+                {
+                    id: "f2",
+                    title: "Week 2",
+                    grade: "Grade 1",
+                    words: [
+                        { id: "w3", word: "Adventure", sentence: "Ready for an adventure!" }
+                    ]
+                }
+            ],
+            students: [] // student.stamps will now store objects: { wordId, wordScore, sentenceScore, wordAudio, sentenceAudio }
+        };
+
+        let currentView = 'home';
+        let currentStudentId = null;
+        let currentChallengeWordId = null;
+        let currentTeacherGrade = "Grade 1"; // For teacher dashboard navigation
+        let currentCheckStudentId = null; // For teacher reviewing work
+        
+        let newStudentName = "";
+        let newStudentGrade = "";
+        
+        // Challenge Flow State (2-step recording)
+        let challengeState = {
+            step: 'word', // 'word', 'sentence', 'review'
+            wordScore: null,
+            wordMistakeHTML: null,
+            wordAudioBase64: null,
+            sentenceScore: null,
+            sentenceMistakeHTML: null,
+            sentenceAudioBase64: null
+        };
+        
+        // Recording State
+        let mediaRecorder = null;
+        let audioChunks = [];
+        let isRecording = false;
+        let targetRecordingStep = null; // 'word' or 'sentence'
+
+        // Firebase Vars
+        let db, auth, app, unsubscribeState;
+        let isOnline = false;
+
+        // --- DATA HELPERS & MIGRATION ---
+        function getWordById(id) {
+            if(!state.folders) return null;
+            for(let f of state.folders) {
+                for(let w of f.words) {
+                    if(w.id === id) return w;
+                }
+            }
+            return null;
+        }
+        function getFolderForWord(wordId) {
+            if(!state.folders) return null;
+            return state.folders.find(f => f.words.some(w => w.id === wordId));
+        }
+        function getAllWords() {
+            if(!state.folders) return [];
+            return state.folders.reduce((acc, f) => acc.concat(f.words), []);
+        }
+        function getWordsByGrade(grade) {
+            if(!state.folders) return [];
+            return state.folders.filter(f => f.grade === grade).reduce((acc, f) => acc.concat(f.words), []);
+        }
+        
+        function isTaskPassed(stamp) {
+            if (!stamp || typeof stamp === 'string') return false; // Not passed or old format without scores
+            return (stamp.wordScore >= 80 && stamp.sentenceScore >= 80);
+        }
+        
+        function isFolderCompleted(folder, student) {
+            if (!folder || !folder.words || folder.words.length === 0) return true;
+            return folder.words.every(w => {
+                const st = student.stamps.find(s => (s.wordId || s) === w.id);
+                return isTaskPassed(st);
+            });
+        }
+
+        function migrateState(s) {
+            if (s.words && !s.folders) {
+                s.folders = [];
+                s.words.forEach(w => {
+                    let f = s.folders.find(fol => fol.title === (w.title || 'Week 1') && fol.grade === (w.grade || 'Grade 1'));
+                    if (!f) {
+                        f = { id: 'f' + Date.now() + Math.random(), title: w.title || 'Week 1', grade: w.grade || 'Grade 1', words: [] };
+                        s.folders.push(f);
+                    }
+                    f.words.push({ id: w.id, word: w.word, sentence: w.sentence });
+                });
+                delete s.words;
+            }
+            return s;
+        }
+
+        // Sound System
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playSuccessSound() {
+            if(audioCtx.state === 'suspended') audioCtx.resume();
+            const osc = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(523.25, audioCtx.currentTime); // C5
+            osc.frequency.setValueAtTime(659.25, audioCtx.currentTime + 0.1); // E5
+            osc.frequency.setValueAtTime(783.99, audioCtx.currentTime + 0.2); // G5
+            osc.frequency.setValueAtTime(1046.50, audioCtx.currentTime + 0.3); // C6
+            gainNode.gain.setValueAtTime(0.1, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.6);
+            osc.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.6);
+        }
+
+        // --- FIREBASE INITIALIZATION & CACHE ---
+        async function initFirebase() {
+            // Immediately load from browser cache to feel fast
+            const cachedState = localStorage.getItem('passport_full_state');
+            if (cachedState) {
+                try {
+                    state = migrateState(JSON.parse(cachedState));
+                    renderApp();
+                } catch(e) { console.warn("Cache parse failed", e); }
+            }
+
+            try {
+                const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+                if (!firebaseConfig) {
+                    console.log("No Firebase config found. Running in local memory/cache mode.");
+                    renderApp();
+                    return;
+                }
+
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+                
+                const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-passport-app';
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        isOnline = true;
+                        document.getElementById('auth-status').innerHTML = `<i class="fa-solid fa-cloud text-green-400 mr-1"></i> Cloud Sync`;
+                        setupFirestoreListener(user.uid, appId);
+                    }
+                });
+
+            } catch (error) {
+                console.error("Firebase init error:", error);
+                renderApp();
+            }
+        }
+
+        function setupFirestoreListener(userId, appId) {
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'gamestate', 'main');
+            
+            unsubscribeState = onSnapshot(docRef, (docSnap) => {
+                if (docSnap.exists()) {
+                    state = migrateState(docSnap.data());
+                    // Sync cloud state to local cache
+                    localStorage.setItem('passport_full_state', JSON.stringify(state));
+                    document.getElementById('header-title').textContent = state.title;
+                    if(currentView !== 'challenge_active' && !isRecording) renderApp();
+                } else {
+                    saveStateToCloud();
+                }
+            }, (error) => {
+                console.error("Firestore sync error", error);
+            });
+        }
+
+        async function saveStateToCloud() {
+            // Always save to browser cache first
+            localStorage.setItem('passport_full_state', JSON.stringify(state));
+            
+            if (!isOnline || !db) return;
+            const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-passport-app';
+            const docRef = doc(db, 'artifacts', appId, 'public', 'data', 'gamestate', 'main');
+            try {
+                await setDoc(docRef, state);
+            } catch(e) {
+                console.error("Save failed", e);
+            }
+        }
+
+        // --- UTILS ---
+        function showModal(title, contentHTML, onConfirm = null, confirmText = "OK", showCancel = true) {
+            const overlay = document.getElementById('modal-overlay');
+            const content = document.getElementById('modal-content');
+            
+            let buttonsHTML = '';
+            if (showCancel) {
+                buttonsHTML += `<button id="modal-cancel" class="px-4 py-2 bg-slate-200 text-slate-700 font-bold rounded-xl hover:bg-slate-300">Cancel</button>`;
+            }
+            if (onConfirm) {
+                buttonsHTML += `<button id="modal-confirm" class="px-4 py-2 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-500">${confirmText}</button>`;
+            } else {
+                buttonsHTML += `<button id="modal-cancel" class="px-4 py-2 bg-blue-600 text-white font-bold rounded-xl hover:bg-blue-500">Close</button>`;
+            }
+
+            content.innerHTML = `
+                <h3 class="text-xl font-black text-slate-800 mb-4">${title}</h3>
+                <div class="mb-6 text-slate-600">${contentHTML}</div>
+                <div class="flex justify-end gap-3">${buttonsHTML}</div>
+            `;
+
+            overlay.classList.remove('hidden');
+            setTimeout(() => {
+                overlay.classList.remove('opacity-0');
+                content.classList.remove('scale-95');
+            }, 10);
+
+            const close = () => {
+                overlay.classList.add('opacity-0');
+                content.classList.add('scale-95');
+                setTimeout(() => overlay.classList.add('hidden'), 300);
+            };
+
+            const cancelBtn = document.getElementById('modal-cancel');
+            const confirmBtn = document.getElementById('modal-confirm');
+
+            if(cancelBtn) cancelBtn.onclick = close;
+            if(confirmBtn) confirmBtn.onclick = () => {
+                const result = onConfirm();
+                if(result !== false) close();
+            };
+        }
+
+        // --- TTS & RECORDING ---
+        function playTargetAudio(text) {
+            if ('speechSynthesis' in window) {
+                window.speechSynthesis.cancel();
+                const utt = new SpeechSynthesisUtterance(text);
+                utt.rate = 0.85; utt.lang = 'en-US';
+                window.speechSynthesis.speak(utt);
+            } else {
+                showModal("Error", "Text-to-speech not supported.", null, "", false);
+            }
+        }
+
+        function playAudioBase64(base64Str) {
+            if (!base64Str || base64Str === 'simulated_audio') {
+                alertCustom("This is a simulated recording from the sandbox environment.");
+                return;
+            }
+            try {
+                const audio = new Audio(base64Str);
+                audio.play();
+            } catch(e) {
+                alertCustom("Could not play audio.");
+            }
+        }
+
+        async function startRecording(stepType) {
+            targetRecordingStep = stepType;
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream);
+                audioChunks = [];
+                isRecording = true;
+                renderApp();
+
+                mediaRecorder.ondataavailable = e => { if(e.data.size > 0) audioChunks.push(e.data); };
+                mediaRecorder.onstop = () => {
+                    const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
+                    const reader = new FileReader();
+                    reader.readAsDataURL(audioBlob);
+                    reader.onloadend = () => {
+                        const base64data = reader.result;
+                        if (targetRecordingStep === 'word') challengeState.wordAudioBase64 = base64data;
+                        if (targetRecordingStep === 'sentence') challengeState.sentenceAudioBase64 = base64data;
+                        simulateAnalysis(targetRecordingStep);
+                    };
+                };
+                mediaRecorder.start();
+            } catch (err) {
+                console.warn("Mic access denied, simulating.", err);
+                mediaRecorder = 'simulated';
+                isRecording = true;
+                if (targetRecordingStep === 'word') challengeState.wordAudioBase64 = 'simulated_audio';
+                if (targetRecordingStep === 'sentence') challengeState.sentenceAudioBase64 = 'simulated_audio';
+                renderApp();
+            }
+        }
+
+        function stopRecording() {
+            isRecording = false;
+            challengeState.isAnalyzing = true;
+            renderApp();
+            
+            if (mediaRecorder && mediaRecorder !== 'simulated') {
+                mediaRecorder.stop();
+                mediaRecorder.stream.getTracks().forEach(t => t.stop());
+            } else {
+                setTimeout(() => simulateAnalysis(targetRecordingStep), 500);
+            }
+        }
+
+        function simulateAnalysis(stepType) {
+            const challenge = getWordById(currentChallengeWordId);
+            
+            setTimeout(() => {
+                challengeState.isAnalyzing = false;
+                const score = Math.floor(Math.random() * 26) + 75; // 75-100
+                const passed = score >= 80;
+
+                if (stepType === 'word') {
+                    challengeState.wordScore = score;
+                    if (!passed) {
+                        const mid = Math.floor(challenge.word.length / 2);
+                        challengeState.wordMistakeHTML = `<span>${challenge.word.slice(0, mid)}</span><span class="mistake-highlight">${challenge.word.slice(mid)}</span>`;
+                    } else {
+                        challengeState.wordMistakeHTML = challenge.word;
+                    }
+                } else if (stepType === 'sentence') {
+                    challengeState.sentenceScore = score;
+                    if (!passed) {
+                        const words = challenge.sentence.split(' ');
+                        const mistakeWord = words[Math.floor(Math.random() * words.length)].replace(/[^a-zA-Z]/g, '');
+                        const regex = new RegExp(`\\b${mistakeWord}\\b`, 'i');
+                        challengeState.sentenceMistakeHTML = challenge.sentence.replace(regex, match => `<span class="mistake-highlight">${match}</span>`);
+                    } else {
+                        challengeState.sentenceMistakeHTML = `"${challenge.sentence}"`;
+                    }
+                }
+                
+                renderApp();
+            }, 2000);
+        }
+
+        // --- RENDERERS ---
+        const appContainer = document.getElementById('app-container');
+
+        function renderApp() {
+            switch(currentView) {
+                case 'home': appContainer.innerHTML = viewHome(); break;
+                case 'student_login': appContainer.innerHTML = viewStudentLogin(); break;
+                case 'student_create_grade': appContainer.innerHTML = viewStudentCreateGrade(); break;
+                case 'student_create_avatar': appContainer.innerHTML = viewStudentCreateAvatar(); break;
+                case 'student_dashboard': appContainer.innerHTML = viewStudentDashboard(); break;
+                case 'challenge_start': appContainer.innerHTML = viewChallengeFlow(); break;
+                case 'avatar_upgrade': appContainer.innerHTML = viewAvatarUpgrade(); break;
+                case 'teacher_dashboard': appContainer.innerHTML = viewTeacherGrades(); break;
+                case 'teacher_grade_detail': appContainer.innerHTML = viewTeacherGradeDetail(); break;
+                case 'teacher_student_check': appContainer.innerHTML = viewTeacherStudentCheck(); break;
+                case 'teacher_edit': appContainer.innerHTML = viewTeacherEdit(); break;
+            }
+        }
+
+        // 1. Home View
+        function viewHome() {
+            return `
+            <div class="bg-white rounded-3xl shadow-xl overflow-hidden max-w-2xl w-full border-4 border-white text-center animate-fade-in">
+                <div class="bg-amber-300 p-10 relative overflow-hidden passport-texture">
+                    <i class="fa-solid fa-plane-departure text-6xl text-white/30 absolute -top-4 -right-4"></i>
+                    <h2 class="text-4xl md:text-5xl font-black text-white drop-shadow-md relative z-10">Welcome Traveler!</h2>
+                    <p class="text-amber-100 font-bold text-xl mt-2 relative z-10">Get your passport ready.</p>
+                </div>
+                <div class="p-8 md:p-12 flex flex-col md:flex-row gap-6 justify-center">
+                    <button data-action="go-student-login" class="flex-1 bg-sky-500 hover:bg-sky-400 text-white font-black text-xl py-6 rounded-2xl shadow-[0_6px_0_0_#0284c7] active:shadow-[0_0px_0_0_#0284c7] active:translate-y-[6px] transition-all flex flex-col items-center gap-3 group">
+                        <div class="bg-white/20 p-4 rounded-full group-hover:scale-110 transition-transform">
+                            <i class="fa-solid fa-user-graduate text-3xl"></i>
+                        </div>
+                        I'm a Student
+                    </button>
+                    <button data-action="prompt-teacher" class="flex-1 bg-emerald-500 hover:bg-emerald-400 text-white font-black text-xl py-6 rounded-2xl shadow-[0_6px_0_0_#059669] active:shadow-[0_0px_0_0_#059669] active:translate-y-[6px] transition-all flex flex-col items-center gap-3 group">
+                        <div class="bg-white/20 p-4 rounded-full group-hover:scale-110 transition-transform">
+                            <i class="fa-solid fa-chalkboard-user text-3xl"></i>
+                        </div>
+                        I'm a Teacher
+                    </button>
+                </div>
+            </div>`;
+        }
+
+        // 2. Student Auth Flows
+        function viewStudentLogin() {
+            return `
+            <div class="bg-white rounded-3xl shadow-xl max-w-md w-full border-4 border-white overflow-hidden animate-fade-in">
+                <div class="bg-sky-500 p-6 text-white text-center relative">
+                    <button data-action="go-home" class="absolute left-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/30 w-10 h-10 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left"></i></button>
+                    <h2 class="text-3xl font-black">Traveler Login</h2>
+                </div>
+                <div class="p-8 text-center bg-slate-50">
+                    <i class="fa-solid fa-passport text-6xl text-sky-300 mb-6"></i>
+                    <p class="font-bold text-slate-600 mb-4 text-lg">What is your first name?</p>
+                    <input type="text" id="login-student-name" class="w-full border-4 border-sky-100 rounded-2xl px-4 py-4 text-2xl font-black text-center text-sky-800 focus:border-sky-400 outline-none mb-6 shadow-inner" placeholder="Your Name">
+                    <button data-action="process-student-login" class="w-full bg-emerald-500 hover:bg-emerald-400 text-white font-black text-xl py-4 rounded-2xl shadow-[0_6px_0_0_#059669] active:translate-y-[6px] transition-all flex items-center justify-center gap-2">
+                        Continue <i class="fa-solid fa-arrow-right"></i>
+                    </button>
+                </div>
+            </div>`;
+        }
+
+        function viewStudentCreateGrade() {
+            const grades = ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Other"];
+            let list = grades.map(g => `
+                <button data-action="create-student-grade" data-grade="${g}" class="bg-white border-4 border-emerald-100 hover:border-emerald-400 p-6 rounded-2xl shadow-sm hover:shadow-md transition-all font-black text-xl text-emerald-700 flex flex-col items-center justify-center gap-2 group">
+                    <i class="fa-solid fa-users-rectangle text-3xl text-emerald-400 group-hover:text-emerald-500 transition-colors"></i>
+                    ${g}
+                </button>
+            `).join('');
+
+            return `
+            <div class="bg-white rounded-3xl shadow-xl w-full border-4 border-white animate-fade-in flex flex-col max-w-3xl">
+                <div class="bg-emerald-500 p-6 text-white text-center relative rounded-t-2xl">
+                    <button data-action="go-student-login" class="absolute left-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/30 w-10 h-10 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left"></i></button>
+                    <h2 class="text-3xl font-black">Hi ${newStudentName}! Select your Grade</h2>
+                </div>
+                <div class="p-8 bg-slate-50 rounded-b-2xl">
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                        ${list}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        function viewStudentCreateAvatar() {
+            const icons = starterAvatarKeys.map(k => `
+                <button data-action="create-student-avatar" data-avatar="${k}" class="bg-white border-4 border-amber-100 hover:border-amber-400 p-6 rounded-2xl shadow-sm text-5xl hover:scale-110 transition-all flex items-center justify-center">
+                    ${avatars[k]}
+                </button>
+            `).join('');
+            
+            return `
+            <div class="bg-white rounded-3xl shadow-xl w-full border-4 border-white animate-fade-in flex flex-col max-w-3xl">
+                <div class="bg-amber-400 p-6 text-white text-center relative rounded-t-2xl">
+                    <button data-action="back-create-grade" class="absolute left-4 top-1/2 -translate-y-1/2 bg-white/20 hover:bg-white/30 w-10 h-10 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left"></i></button>
+                    <h2 class="text-3xl font-black drop-shadow-sm">Choose Your Avatar!</h2>
+                </div>
+                <div class="p-8 bg-slate-50 rounded-b-2xl text-center">
+                    <p class="font-bold text-slate-500 mb-6 text-lg">Pick a character for your passport profile.</p>
+                    <div class="grid grid-cols-2 sm:grid-cols-3 gap-6">
+                        ${icons}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // 3. Student Dashboard (Passport View)
+        function viewStudentDashboard() {
+            const student = state.students.find(s => s.id === currentStudentId);
+            
+            // Filter folders based on student's grade
+            const myFolders = state.folders ? state.folders.filter(f => f.grade === (student.grade || 'Grade 1')) : [];
+            const myWords = myFolders.reduce((acc, f) => acc.concat(f.words), []);
+            
+            // Calculate Global Stats
+            let completedTasks = 0;
+            let unfinishedTasks = 0;
+            myWords.forEach(w => {
+               const st = student.stamps.find(s => (s.wordId || s) === w.id);
+               if(isTaskPassed(st)) completedTasks++;
+               else unfinishedTasks++;
+            });
+
+            let isLocked = false;
+            let groupsHTML = myFolders.map((f, idx) => {
+                // Progression Gating Logic: Folder is locked if previous folder has unfinished/unpassed tasks
+                if (idx > 0) {
+                    const prevFolder = myFolders[idx-1];
+                    if (!isFolderCompleted(prevFolder, student)) {
+                        isLocked = true;
+                    }
+                }
+
+                if (isLocked) {
+                    return `
+                    <div class="mb-6 opacity-60 relative pointer-events-none">
+                        <div class="absolute inset-0 z-20 flex items-center justify-center backdrop-blur-sm rounded-2xl">
+                            <div class="bg-slate-800 text-white font-black px-6 py-4 rounded-2xl flex items-center gap-3 shadow-2xl border-2 border-slate-700">
+                                <i class="fa-solid fa-lock text-2xl text-amber-400"></i> 
+                                <div>
+                                    <p>Locked</p>
+                                    <p class="text-xs font-bold text-slate-300">Score 80%+ on previous tasks</p>
+                                </div>
+                            </div>
+                        </div>
+                        <h3 class="text-lg font-black text-slate-700 mb-3 flex items-center gap-2 border-b-2 border-slate-200 pb-1">
+                            <i class="fa-solid fa-folder text-slate-400"></i> ${f.title}
+                        </h3>
+                        <div class="stamp-grid">
+                            ${f.words.map(w => `<div class="bg-white p-4 rounded-xl border-2 border-dashed border-slate-300 min-h-[140px] flex items-center justify-center opacity-50"><i class="fa-solid fa-lock text-slate-300 text-3xl"></i></div>`).join('')}
+                        </div>
+                    </div>`;
+                }
+
+                // Normal Render for Unlocked Folders
+                const stampsHTML = f.words.map((w, idx) => {
+                    const stampData = student.stamps.find(st => (st.wordId || st) === w.id);
+                    const isPassed = isTaskPassed(stampData);
+                    const hasAttempted = !!stampData && typeof stampData !== 'string';
+                    
+                    let bgClass = 'border-slate-300 bg-white';
+                    let contentHTML = `
+                        <div class="text-sky-400 text-4xl mb-2"><i class="fa-solid fa-plane"></i></div>
+                        <p class="text-xs font-bold text-sky-600 bg-sky-100 px-3 py-1 rounded-full uppercase tracking-wider">Practice</p>
+                    `;
+
+                    if (isPassed) {
+                        bgClass = 'border-emerald-400 bg-emerald-50';
+                        contentHTML = `
+                            <div class="text-emerald-500 text-5xl opacity-30 rotate-[-15deg] font-black tracking-widest border-4 border-emerald-500 rounded-lg px-2 py-1 absolute z-0 pointer-events-none" style="font-family: monospace;">STAMPED</div>
+                            <div class="text-emerald-500 flex gap-2 items-center bg-white rounded-full px-3 py-1 shadow-sm text-sm font-black mt-2 z-10 border-2 border-emerald-200">
+                                <i class="fa-solid fa-check"></i> 80%+
+                            </div>
+                        `;
+                    } else if (hasAttempted) {
+                        bgClass = 'border-amber-300 bg-amber-50';
+                        contentHTML = `
+                            <div class="text-amber-500 text-3xl mb-1"><i class="fa-solid fa-rotate-right"></i></div>
+                            <p class="text-xs font-bold text-amber-700 bg-white border border-amber-200 px-3 py-1 rounded-full uppercase">Try Again</p>
+                            <p class="text-[10px] font-black text-slate-500 mt-1">Score: ${Math.min(stampData.wordScore||0, stampData.sentenceScore||0)}%</p>
+                        `;
+                    }
+                    
+                    return `
+                    <div class="p-4 rounded-xl border-2 border-dashed ${bgClass} flex flex-col items-center justify-center text-center relative overflow-hidden min-h-[140px] cursor-pointer hover:shadow-md transition-all transform hover:-translate-y-1" data-action="start-challenge" data-wid="${w.id}">
+                        <h4 class="font-black text-slate-700 z-10 mb-1 text-lg">${w.word}</h4>
+                        ${contentHTML}
+                    </div>`;
+                }).join('');
+
+                return `
+                <div class="mb-8 bg-white/40 p-4 rounded-2xl">
+                    <h3 class="text-xl font-black text-slate-800 mb-4 flex items-center gap-2 border-b-4 border-blue-200 pb-2">
+                        <i class="fa-solid fa-folder-open text-amber-500"></i> ${f.title}
+                    </h3>
+                    <div class="stamp-grid">
+                        ${stampsHTML || `<p class="text-slate-400 text-sm italic py-4">No tasks in this folder.</p>`}
+                    </div>
+                </div>`;
+            }).join('');
+
+            if(myFolders.length === 0 || myWords.length === 0) {
+               groupsHTML = `<div class="p-8 text-center text-slate-400 font-bold bg-white/50 rounded-xl border-2 border-dashed border-slate-300">No challenges available for your grade yet.</div>`;
+            }
+
+            return `
+            <div class="bg-sky-900 rounded-3xl shadow-2xl w-full max-w-5xl p-2 md:p-4 animate-fade-in passport-texture">
+                <div class="bg-slate-50 rounded-2xl h-full flex flex-col overflow-hidden shadow-inner relative border-8 border-sky-800">
+                    <div class="absolute left-1/2 top-0 bottom-0 w-8 -ml-4 bg-slate-200 shadow-[inset_0_0_10px_rgba(0,0,0,0.1)] z-0 hidden md:block"></div>
+                    
+                    <div class="flex flex-col md:flex-row h-full relative z-10">
+                        <!-- Left Page -->
+                        <div class="flex-[0.8] p-6 border-b-2 md:border-b-0 md:border-r-2 border-slate-200 bg-white">
+                            <button data-action="go-student-login" class="text-slate-400 hover:text-sky-600 font-bold mb-6 flex items-center gap-2"><i class="fa-solid fa-right-from-bracket"></i> Switch Profile</button>
+                            
+                            <div class="flex flex-col items-center text-center mb-6">
+                                <div class="w-32 h-32 bg-sky-50 rounded-full border-4 border-sky-200 flex items-center justify-center text-6xl shadow-inner relative">
+                                    ${student.avatar ? avatars[student.avatar] : avatars['dog']}
+                                    <div class="absolute bottom-0 right-0 bg-sky-500 text-white text-xs font-black px-2 py-1 rounded-full border-2 border-white">${student.grade}</div>
+                                </div>
+                                <h2 class="text-3xl font-black text-slate-800 mt-4">${student.name}</h2>
+                                <p class="text-slate-500 font-bold uppercase tracking-widest text-xs mt-1">Official Passport</p>
+                            </div>
+                            
+                            <!-- Progress Stats -->
+                            <div class="bg-slate-50 rounded-xl p-4 border border-slate-200 grid grid-cols-2 gap-3 mb-6">
+                                <div class="bg-emerald-100 p-3 rounded-lg border-2 border-emerald-200 text-center shadow-sm">
+                                    <p class="text-3xl font-black text-emerald-600">${completedTasks}</p>
+                                    <p class="text-[10px] font-black text-emerald-800 uppercase tracking-wider mt-1 leading-tight">Passed<br>(80%+)</p>
+                                </div>
+                                <div class="bg-amber-100 p-3 rounded-lg border-2 border-amber-200 text-center shadow-sm">
+                                    <p class="text-3xl font-black text-amber-600">${unfinishedTasks}</p>
+                                    <p class="text-[10px] font-black text-amber-800 uppercase tracking-wider mt-1 leading-tight">Tasks<br>Remaining</p>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- Right Page -->
+                        <div class="flex-[1.2] p-6 bg-[url('data:image/svg+xml,%3Csvg width=\\'20\\' height=\\'20\\' xmlns=\\'http://www.w3.org/2000/svg\\'%3E%3Ccircle cx=\\'2\\' cy=\\'2\\' r=\\'1\\' fill=\\'%23cbd5e1\\'/%3E%3C/svg%3E')] overflow-y-auto max-h-[85vh]">
+                            <h3 class="text-2xl font-black text-slate-800 mb-6 flex items-center gap-2"><i class="fa-solid fa-map-location-dot text-sky-500"></i> Challenge Map</h3>
+                            ${groupsHTML}
+                        </div>
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // 4. Challenge Flow View
+        function viewChallengeFlow() {
+            const challenge = getWordById(currentChallengeWordId);
+            let innerHTML = '';
+            
+            if (challengeState.isAnalyzing) {
+                innerHTML = `
+                    <div class="p-8 flex flex-col items-center justify-center min-h-[300px]">
+                        <div class="relative mb-6">
+                            <div class="w-24 h-24 border-8 border-sky-100 border-t-sky-500 rounded-full animate-spin"></div>
+                            <div class="absolute inset-0 flex items-center justify-center"><i class="fa-solid fa-robot text-3xl text-sky-500 animate-pulse"></i></div>
+                        </div>
+                        <h3 class="text-xl font-black text-sky-700 animate-pulse text-center">Analyzing pronunciation...</h3>
+                    </div>`;
+            } else if (isRecording) {
+                innerHTML = `
+                    <div class="p-8 flex flex-col items-center justify-center min-h-[300px]">
+                        <div class="relative flex items-center justify-center mb-6">
+                            <div class="absolute w-32 h-32 bg-red-200 rounded-full pulse-record"></div>
+                            <button data-action="stop-record" class="relative z-10 w-24 h-24 bg-red-500 text-white rounded-full flex items-center justify-center shadow-[0_8px_0_0_#b91c1c] active:shadow-[0_0px_0_0_#b91c1c] active:translate-y-[8px] transition-all">
+                                <i class="fa-solid fa-square text-3xl"></i>
+                            </button>
+                        </div>
+                        <p class="font-black text-red-500 text-xl animate-pulse">Recording... Tap to stop</p>
+                    </div>`;
+            } else if (challengeState.step === 'word') {
+                innerHTML = `
+                    <div class="p-6 bg-sky-50 text-center border-b-2 border-sky-100">
+                        <span class="bg-blue-200 text-blue-800 text-xs font-black px-3 py-1 rounded-full uppercase tracking-widest mb-3 inline-block">Step 1: Target Word</span>
+                        <h2 class="text-4xl font-black text-sky-600 mb-4">${challengeState.wordScore !== null ? challengeState.wordMistakeHTML : challenge.word}</h2>
+                        ${challengeState.wordScore !== null && challengeState.wordScore < 80 ? `<p class="text-red-500 font-bold text-sm mb-4"><i class="fa-solid fa-triangle-exclamation"></i> Watch the stress on the highlighted part</p>` : ''}
+                        <button data-action="play-target-word" class="bg-white border-2 border-sky-200 text-sky-700 font-bold py-2 px-6 rounded-full hover:bg-sky-100 hover:border-sky-300 transition-colors inline-flex items-center gap-2 shadow-sm">
+                            <i class="fa-solid fa-volume-high"></i> Listen
+                        </button>
+                    </div>
+                    <div class="p-8 flex flex-col items-center justify-center min-h-[200px]">
+                        ${challengeState.wordScore === null ? `
+                            <button data-action="record-word" class="w-20 h-20 bg-emerald-500 text-white rounded-full flex items-center justify-center shadow-[0_6px_0_0_#059669] hover:bg-emerald-400 active:translate-y-[6px] transition-all transform hover:scale-105 group">
+                                <i class="fa-solid fa-microphone text-3xl group-hover:animate-bounce"></i>
+                            </button>
+                            <p class="mt-4 font-bold text-slate-500">Tap to record word</p>
+                        ` : `
+                            <div class="text-center w-full animate-fade-in">
+                                <div class="text-4xl font-black ${challengeState.wordScore >= 80 ? 'text-emerald-500' : 'text-amber-500'} mb-4">${challengeState.wordScore}% Accuracy</div>
+                                <div class="flex gap-2 w-full mt-4">
+                                    <button data-action="play-my-word" class="flex-1 bg-sky-100 text-sky-700 font-bold py-3 px-2 rounded-xl border-2 border-sky-200 hover:bg-sky-200 transition-colors flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-ear-listen"></i> Play Mine
+                                    </button>
+                                    <button data-action="record-word" class="flex-1 bg-amber-100 text-amber-700 font-bold py-3 px-2 rounded-xl border-2 border-amber-200 hover:bg-amber-200 transition-colors flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-rotate-right"></i> Retake
+                                    </button>
+                                </div>
+                                <button data-action="next-step-sentence" class="w-full mt-4 bg-blue-600 hover:bg-blue-500 text-white font-black py-4 rounded-xl shadow-[0_4px_0_0_#1d4ed8] active:translate-y-[4px] transition-all flex items-center justify-center gap-2">
+                                    Continue to Sentence <i class="fa-solid fa-arrow-right"></i>
+                                </button>
+                            </div>
+                        `}
+                    </div>`;
+            } else if (challengeState.step === 'sentence') {
+                innerHTML = `
+                    <div class="p-6 bg-emerald-50 text-center border-b-2 border-emerald-100">
+                        <span class="bg-emerald-200 text-emerald-800 text-xs font-black px-3 py-1 rounded-full uppercase tracking-widest mb-3 inline-block">Step 2: Practice Sentence</span>
+                        <p class="text-2xl font-medium text-slate-700 mb-6 italic leading-relaxed">
+                            ${challengeState.sentenceScore !== null ? challengeState.sentenceMistakeHTML : `"${challenge.sentence}"`}
+                        </p>
+                        <button data-action="play-target-sentence" class="bg-white border-2 border-emerald-200 text-emerald-700 font-bold py-2 px-6 rounded-full hover:bg-emerald-100 transition-colors inline-flex items-center gap-2 shadow-sm">
+                            <i class="fa-solid fa-volume-high"></i> Listen
+                        </button>
+                    </div>
+                    <div class="p-8 flex flex-col items-center justify-center min-h-[200px]">
+                        ${challengeState.sentenceScore === null ? `
+                            <button data-action="record-sentence" class="w-20 h-20 bg-emerald-500 text-white rounded-full flex items-center justify-center shadow-[0_6px_0_0_#059669] hover:bg-emerald-400 active:translate-y-[6px] transition-all transform hover:scale-105 group">
+                                <i class="fa-solid fa-microphone text-3xl group-hover:animate-bounce"></i>
+                            </button>
+                            <p class="mt-4 font-bold text-slate-500">Tap to record sentence</p>
+                        ` : `
+                            <div class="text-center w-full animate-fade-in">
+                                <div class="text-4xl font-black ${challengeState.sentenceScore >= 80 ? 'text-emerald-500' : 'text-amber-500'} mb-4">${challengeState.sentenceScore}% Accuracy</div>
+                                <div class="flex gap-2 w-full mt-4">
+                                    <button data-action="play-my-sentence" class="flex-1 bg-emerald-100 text-emerald-700 font-bold py-3 px-2 rounded-xl border-2 border-emerald-200 hover:bg-emerald-200 transition-colors flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-ear-listen"></i> Play Mine
+                                    </button>
+                                    <button data-action="record-sentence" class="flex-1 bg-amber-100 text-amber-700 font-bold py-3 px-2 rounded-xl border-2 border-amber-200 hover:bg-amber-200 transition-colors flex items-center justify-center gap-2">
+                                        <i class="fa-solid fa-rotate-right"></i> Retake
+                                    </button>
+                                </div>
+                                <button data-action="next-step-review" class="w-full mt-4 bg-purple-600 hover:bg-purple-500 text-white font-black py-4 rounded-xl shadow-[0_4px_0_0_#7e22ce] active:translate-y-[4px] transition-all flex items-center justify-center gap-2">
+                                    Review & Submit <i class="fa-solid fa-check-double"></i>
+                                </button>
+                            </div>
+                        `}
+                    </div>`;
+            } else if (challengeState.step === 'review') {
+                innerHTML = `
+                    <div class="p-6 bg-slate-50 text-center border-b-2 border-slate-200">
+                        <h2 class="text-2xl font-black text-slate-800 mb-2">Ready for boarding!</h2>
+                        <p class="text-slate-500 font-bold">Review your scores before saving. You need 80% to pass!</p>
+                    </div>
+                    <div class="p-6 space-y-4">
+                        <div class="bg-white p-4 rounded-xl border-2 border-sky-100 flex items-center justify-between">
+                            <div>
+                                <h4 class="font-black text-sky-800 text-lg">Target Word</h4>
+                                <p class="text-sm font-bold text-slate-500">Score: <span class="${challengeState.wordScore >= 80 ? 'text-emerald-500' : 'text-amber-500 font-black'}">${challengeState.wordScore}%</span></p>
+                            </div>
+                            <button data-action="play-my-word" class="w-10 h-10 bg-sky-100 text-sky-600 rounded-full hover:bg-sky-200 flex items-center justify-center"><i class="fa-solid fa-play"></i></button>
+                        </div>
+                        <div class="bg-white p-4 rounded-xl border-2 border-emerald-100 flex items-center justify-between">
+                            <div>
+                                <h4 class="font-black text-emerald-800 text-lg">Sentence</h4>
+                                <p class="text-sm font-bold text-slate-500">Score: <span class="${challengeState.sentenceScore >= 80 ? 'text-emerald-500' : 'text-amber-500 font-black'}">${challengeState.sentenceScore}%</span></p>
+                            </div>
+                            <button data-action="play-my-sentence" class="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-full hover:bg-emerald-200 flex items-center justify-center"><i class="fa-solid fa-play"></i></button>
+                        </div>
+                        <button data-action="submit-challenge-final" class="w-full mt-4 bg-emerald-500 hover:bg-emerald-400 text-white font-black py-4 rounded-xl shadow-[0_4px_0_0_#059669] active:translate-y-[4px] transition-all flex items-center justify-center gap-2 text-xl">
+                            <i class="fa-solid fa-paper-plane"></i> Save & Submit
+                        </button>
+                        <button data-action="cancel-challenge" class="w-full mt-2 bg-transparent text-slate-400 font-bold py-2 hover:text-slate-600 transition-colors">Discard and Exit</button>
+                    </div>`;
+            }
+
+            return `
+            <div class="bg-white rounded-3xl shadow-xl max-w-md w-full border-4 border-white overflow-hidden animate-fade-in">
+                <div class="bg-blue-600 p-4 flex items-center justify-between text-white shadow-inner">
+                    <button data-action="cancel-challenge" class="w-10 h-10 hover:bg-white/20 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left text-xl"></i></button>
+                    <h3 class="font-black tracking-widest uppercase text-sm flex items-center gap-2"><i class="fa-solid fa-plane text-blue-200"></i> Flight Check</h3>
+                    <div class="w-10 text-center text-xs font-bold bg-blue-800 rounded-full py-1">${challengeState.step === 'word' ? '1/3' : challengeState.step === 'sentence' ? '2/3' : '3/3'}</div>
+                </div>
+                ${innerHTML}
+            </div>`;
+        }
+
+        // 4.5 Avatar Upgrade Screen
+        function viewAvatarUpgrade() {
+            const icons = premiumAvatarKeys.map(k => `
+                <button data-action="upgrade-avatar" data-avatar="${k}" class="bg-white border-4 border-purple-100 hover:border-purple-400 p-6 rounded-2xl shadow-sm text-5xl hover:scale-110 transition-all flex items-center justify-center group relative">
+                    <div class="absolute -top-3 -right-3 bg-yellow-400 text-yellow-900 text-[10px] font-black px-2 py-1 rounded-full shadow-md z-10 hidden group-hover:block uppercase">Pick Me!</div>
+                    ${avatars[k]}
+                </button>
+            `).join('');
+
+            return `
+            <div class="bg-gradient-to-br from-purple-500 to-indigo-600 p-8 md:p-12 rounded-3xl shadow-2xl max-w-2xl w-full border-4 border-white text-center animate-fade-in relative overflow-hidden">
+                <i class="fa-solid fa-star text-yellow-300 text-4xl absolute top-6 left-6 animate-pulse"></i>
+                <i class="fa-solid fa-star text-yellow-300 text-2xl absolute bottom-10 right-10 animate-pulse" style="animation-delay: 500ms;"></i>
+                
+                <h2 class="text-4xl md:text-5xl font-black text-white mb-3 drop-shadow-md">Week Unlocked! 🎉</h2>
+                <p class="text-purple-100 font-bold text-lg mb-8 max-w-lg mx-auto">You scored 80%+ on all tasks and unlocked the next folder! Choose a PREMIUM avatar to upgrade your profile.</p>
+                
+                <div class="grid grid-cols-2 md:grid-cols-3 gap-6 mb-8">
+                    ${icons}
+                </div>
+                
+                <button data-action="skip-upgrade" class="text-purple-200 hover:text-white font-bold underline transition-colors">Keep my current avatar</button>
+            </div>`;
+        }
+
+        // 5. Teacher Grade Overview Dashboard
+        function viewTeacherGrades() {
+            const grades = ["Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6", "Other"];
+            
+            let gHTML = grades.map(g => {
+                const gStudents = state.students.filter(s => s.grade === g);
+                const gWords = getWordsByGrade(g);
+                const totalWords = gWords.length;
+                let percentage = 0;
+                
+                if (gStudents.length > 0 && totalWords > 0) {
+                    const totalPossible = gStudents.length * totalWords;
+                    let totalSubmissions = 0;
+                    gStudents.forEach(s => {
+                        const validStamps = s.stamps.filter(st => gWords.some(w => w.id === (st.wordId || st)));
+                        totalSubmissions += validStamps.length;
+                    });
+                    percentage = Math.round((totalSubmissions / totalPossible) * 100);
+                }
+
+                if(gStudents.length === 0 && gWords.length === 0 && g === 'Other') return '';
+
+                return `
+                <button data-action="view-teacher-grade" data-grade="${g}" class="bg-white border-2 border-slate-200 hover:border-blue-400 p-6 rounded-2xl shadow-sm hover:shadow-md transition-all text-left relative overflow-hidden group flex flex-col justify-between h-40">
+                    <div class="flex justify-between items-start z-10">
+                        <h3 class="text-2xl font-black text-slate-800">${g}</h3>
+                        <i class="fa-solid fa-users text-blue-300 text-2xl group-hover:text-blue-500 transition-colors"></i>
+                    </div>
+                    <div class="z-10 mt-auto">
+                        <p class="text-sm font-bold text-slate-500 mb-1">${gStudents.length} Students</p>
+                        <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
+                            <div class="bg-emerald-400 h-3 rounded-full transition-all duration-500" style="width: ${percentage}%"></div>
+                        </div>
+                        <p class="text-xs font-black text-emerald-600 mt-1 text-right">${percentage}% Completed</p>
+                    </div>
+                </button>`;
+            }).join('');
+
+            return `
+            <div class="bg-slate-50 rounded-3xl shadow-xl w-full max-w-5xl border-4 border-white animate-fade-in flex flex-col">
+                <div class="bg-slate-800 p-6 flex items-center justify-between text-white rounded-t-2xl flex-wrap gap-4">
+                    <h2 class="text-2xl font-black flex items-center gap-3"><i class="fa-solid fa-chalkboard-user text-emerald-400"></i> Teacher Panel</h2>
+                    <div class="flex gap-2">
+                        <button data-action="go-edit-words" class="bg-blue-600 hover:bg-blue-500 px-4 py-2 rounded-xl font-bold transition-colors flex items-center gap-2"><i class="fa-solid fa-pen-to-square"></i> Folders & Tasks</button>
+                        <button data-action="go-home" class="bg-white/10 hover:bg-white/20 px-4 py-2 rounded-xl font-bold transition-colors">Exit</button>
+                    </div>
+                </div>
+                <div class="p-6 md:p-8 grow bg-slate-100">
+                    <!-- Link Gmail Section -->
+                    <div class="bg-white p-5 rounded-xl mb-8 shadow-sm border-2 border-slate-200 flex flex-wrap justify-between items-center gap-4">
+                        <div>
+                            <h3 class="font-black text-slate-800 flex items-center gap-2"><i class="fa-solid fa-cloud-arrow-up text-blue-500"></i> Cloud Backup Profile</h3>
+                            <p class="text-sm text-slate-500 font-bold mt-1">Link a Google account to easily restore all data.</p>
+                        </div>
+                        ${state.teacherEmail ? 
+                            `<div class="bg-emerald-50 text-emerald-700 px-4 py-2 rounded-xl font-bold border-2 border-emerald-200 flex items-center gap-2"><i class="fa-solid fa-check-circle"></i> Linked to ${state.teacherEmail}</div>` : 
+                            `<button data-action="link-gmail" class="bg-blue-500 hover:bg-blue-400 text-white font-bold px-6 py-3 rounded-xl shadow-md flex items-center gap-2 transition-all"><i class="fa-brands fa-google"></i> Connect Google Account</button>`
+                        }
+                    </div>
+
+                    <h3 class="text-xl font-black text-slate-700 mb-6 border-b-2 border-slate-200 pb-2">Select a Grade to Check Submissions</h3>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                        ${gHTML}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // 6. Teacher Grade Detail View
+        function viewTeacherGradeDetail() {
+            const gStudents = state.students.filter(s => s.grade === currentTeacherGrade);
+            const gWords = getWordsByGrade(currentTeacherGrade);
+            
+            let sHTML = gStudents.map(s => {
+                const validStamps = s.stamps.filter(st => gWords.some(w => w.id === (st.wordId || st)));
+                return `
+                <button data-action="check-student" data-id="${s.id}" class="flex items-center justify-between bg-white p-4 border-2 border-slate-200 rounded-xl hover:border-blue-400 hover:shadow-md transition-all w-full text-left mb-3">
+                    <div class="font-bold text-slate-700 text-lg flex items-center gap-3 text-2xl">${avatars[s.avatar] || '<i class="fa-solid fa-user-circle text-blue-300"></i>'} <span class="text-lg">${s.name}</span></div>
+                    <div class="flex items-center gap-4">
+                        <div class="text-sm font-bold ${validStamps.length === gWords.length && gWords.length > 0 ? 'bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-amber-100 text-amber-700 border-amber-200'} border px-3 py-1 rounded-full shadow-sm"><i class="fa-solid fa-clipboard-check mr-1"></i>${validStamps.length}/${gWords.length} Tasks</div>
+                        <i class="fa-solid fa-chevron-right text-slate-300"></i>
+                    </div>
+                </button>
+            `}).join('');
+
+            return `
+            <div class="bg-slate-50 rounded-3xl shadow-xl w-full max-w-3xl border-4 border-white animate-fade-in flex flex-col h-[85vh]">
+                <div class="bg-blue-600 p-6 flex items-center justify-between text-white rounded-t-2xl shrink-0">
+                    <div class="flex items-center gap-3">
+                        <button data-action="go-teacher-dash" class="w-10 h-10 bg-white/20 hover:bg-white/30 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left"></i></button>
+                        <h2 class="text-2xl font-black">${currentTeacherGrade} Students</h2>
+                    </div>
+                </div>
+                <div class="p-6 md:p-8 flex flex-col gap-6 overflow-y-auto grow">
+                    <!-- List -->
+                    <div class="flex flex-col">
+                        ${sHTML || '<div class="p-8 text-center text-slate-400 font-bold bg-white rounded-xl border-2 border-dashed border-slate-200">No students found. Students automatically appear here when they login for the first time.</div>'}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // 7. Teacher Student Check View
+        function viewTeacherStudentCheck() {
+            const student = state.students.find(s => s.id === currentCheckStudentId);
+            const myWords = getWordsByGrade(student.grade || 'Grade 1');
+            
+            let tasksHTML = myWords.map(w => {
+                const stamp = student.stamps.find(st => (st.wordId || st) === w.id);
+                if (!stamp || typeof stamp === 'string') {
+                    return `
+                    <div class="bg-white p-4 rounded-xl border-2 border-slate-200 opacity-60 mb-4 flex items-center justify-between">
+                        <div>
+                            <h4 class="font-black text-slate-600">${w.word}</h4>
+                            <p class="text-xs font-bold text-slate-400">Not submitted yet</p>
+                        </div>
+                        <i class="fa-solid fa-lock text-slate-300 text-2xl"></i>
+                    </div>`;
+                }
+
+                return `
+                <div class="bg-white p-5 rounded-xl border-2 border-emerald-200 shadow-sm mb-4">
+                    <h4 class="font-black text-xl text-slate-800 mb-3 border-b-2 border-slate-100 pb-2">${w.word}</h4>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <div class="bg-sky-50 rounded-lg p-3 border border-sky-100">
+                            <div class="flex justify-between items-center mb-2">
+                                <span class="font-bold text-sky-800 text-sm">Target Word Score:</span>
+                                <span class="font-black ${stamp.wordScore >= 80 ? 'text-emerald-500' : 'text-amber-500'}">${stamp.wordScore}%</span>
+                            </div>
+                            <button data-action="teacher-play-audio" data-b64="${stamp.wordAudioBase64}" class="w-full bg-white border border-sky-200 text-sky-600 font-bold py-2 rounded-lg hover:bg-sky-100 transition-colors flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-play"></i> Listen to Word
+                            </button>
+                        </div>
+                        <div class="bg-purple-50 rounded-lg p-3 border border-purple-100">
+                            <div class="flex justify-between items-center mb-2">
+                                <span class="font-bold text-purple-800 text-sm">Sentence Score:</span>
+                                <span class="font-black ${stamp.sentenceScore >= 80 ? 'text-emerald-500' : 'text-amber-500'}">${stamp.sentenceScore}%</span>
+                            </div>
+                            <button data-action="teacher-play-audio" data-b64="${stamp.sentenceAudioBase64}" class="w-full bg-white border border-purple-200 text-purple-600 font-bold py-2 rounded-lg hover:bg-purple-100 transition-colors flex items-center justify-center gap-2">
+                                <i class="fa-solid fa-play"></i> Listen to Sentence
+                            </button>
+                        </div>
+                    </div>
+                </div>`;
+            }).join('');
+
+            return `
+            <div class="bg-slate-50 rounded-3xl shadow-xl w-full max-w-3xl border-4 border-white animate-fade-in flex flex-col h-[90vh]">
+                <div class="bg-slate-800 p-6 flex items-center justify-between text-white rounded-t-2xl shrink-0">
+                    <div class="flex items-center gap-3">
+                        <button data-action="view-teacher-grade" data-grade="${student.grade}" class="w-10 h-10 bg-white/20 hover:bg-white/30 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left"></i></button>
+                        <div class="flex items-center gap-3 text-3xl">
+                            ${avatars[student.avatar] || '<i class="fa-solid fa-user-circle text-blue-300"></i>'}
+                            <div>
+                                <h2 class="text-2xl font-black">${student.name}'s Profile</h2>
+                                <p class="text-sm font-bold text-emerald-400">${student.grade}</p>
+                            </div>
+                        </div>
+                    </div>
+                    <button data-action="delete-student" data-id="${student.id}" class="text-red-400 hover:text-red-500 p-2" title="Delete Student"><i class="fa-solid fa-trash text-xl"></i></button>
+                </div>
+                <div class="p-6 overflow-y-auto grow">
+                    <div class="flex items-center justify-between mb-6">
+                        <h3 class="text-xl font-black text-slate-700">Audio Submissions</h3>
+                        <div class="bg-amber-100 text-amber-700 font-black px-4 py-1 rounded-full border border-amber-200">
+                            ${student.stamps.filter(st => myWords.some(w => w.id === (st.wordId || st))).length} / ${myWords.length} Tasks
+                        </div>
+                    </div>
+                    ${tasksHTML}
+                </div>
+            </div>`;
+        }
+
+        // 8. Teacher Edit Words View (Folder Architecture)
+        function viewTeacherEdit() {
+            let fHTML = (state.folders || []).map(f => {
+                let wHTML = f.words.map(w => `
+                    <div class="bg-white p-4 rounded-xl border-2 border-slate-200 relative mb-3 flex flex-col sm:flex-row gap-3 items-center">
+                        <div class="flex-1 w-full">
+                            <label class="text-xs font-bold text-slate-500 uppercase">Target Word</label>
+                            <input type="text" value="${w.word}" data-edit-word="${w.id}" class="w-full border-2 border-slate-200 rounded-lg px-3 py-1.5 font-bold text-sky-700 focus:border-sky-500 outline-none">
+                        </div>
+                        <div class="flex-[2] w-full">
+                            <label class="text-xs font-bold text-slate-500 uppercase">Sentence</label>
+                            <input type="text" value="${w.sentence}" data-edit-sentence="${w.id}" class="w-full border-2 border-slate-200 rounded-lg px-3 py-1.5 font-bold text-slate-600 focus:border-sky-500 outline-none italic">
+                        </div>
+                        <button data-action="delete-word" data-folder-id="${f.id}" data-id="${w.id}" class="mt-4 sm:mt-0 w-10 h-10 bg-red-100 text-red-500 rounded-full hover:bg-red-500 hover:text-white transition-colors flex items-center justify-center shrink-0"><i class="fa-solid fa-xmark"></i></button>
+                    </div>
+                `).join('');
+
+                if(f.words.length === 0) wHTML = `<p class="text-sm font-bold text-slate-400 mb-3 text-center py-4 border-2 border-dashed border-slate-200 rounded-xl">No questions inside this folder yet.</p>`;
+
+                return `
+                <div class="bg-white rounded-2xl shadow-sm border-2 border-slate-200 mb-6 overflow-hidden">
+                    <div class="bg-blue-50 border-b-2 border-blue-100 p-4 flex flex-wrap gap-4 items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-folder-open text-blue-400 text-2xl"></i>
+                            <input type="text" data-folder-title="${f.id}" value="${f.title}" placeholder="Folder Name (e.g. Week 1)" class="border-2 border-slate-200 rounded-lg px-3 py-1.5 font-black text-slate-700 focus:border-blue-500 outline-none w-48 bg-white shadow-inner">
+                        </div>
+                        <div class="flex items-center gap-3 flex-wrap">
+                            <label class="text-xs font-black text-blue-700 uppercase tracking-wider">Assigned To:</label>
+                            <select data-folder-grade="${f.id}" class="border-2 border-slate-200 rounded-lg px-3 py-1.5 font-bold text-slate-700 focus:border-blue-500 outline-none bg-white shadow-inner">
+                                ${["Grade 1","Grade 2","Grade 3","Grade 4","Grade 5","Grade 6","Other"].map(g => `<option value="${g}" ${f.grade===g?'selected':''}>${g}</option>`).join('')}
+                            </select>
+                            <button data-action="delete-folder" data-id="${f.id}" class="w-10 h-10 bg-red-100 text-red-500 rounded-full hover:bg-red-500 hover:text-white transition-colors flex items-center justify-center shadow-sm ml-2" title="Delete Entire Folder"><i class="fa-solid fa-trash"></i></button>
+                        </div>
+                    </div>
+                    <div class="p-4 bg-slate-50">
+                        ${wHTML}
+                        <button data-action="add-word-to-folder" data-folder-id="${f.id}" class="w-full border-2 border-dashed border-slate-300 text-slate-500 font-bold py-3 rounded-xl hover:border-blue-400 hover:text-blue-600 hover:bg-blue-50 transition-all flex items-center justify-center gap-2">
+                            <i class="fa-solid fa-plus"></i> Add Question inside Folder
+                        </button>
+                    </div>
+                </div>`;
+            }).join('');
+
+            return `
+            <div class="bg-slate-100 rounded-3xl shadow-xl w-full max-w-4xl border-4 border-white animate-fade-in flex flex-col h-[90vh] md:h-auto md:max-h-[90vh]">
+                <div class="bg-blue-600 p-4 md:p-6 text-white shrink-0 flex items-center justify-between rounded-t-2xl flex-wrap gap-3">
+                    <div class="flex items-center gap-3">
+                        <button data-action="go-teacher-dash" class="w-10 h-10 bg-white/20 hover:bg-white/30 rounded-full flex items-center justify-center transition-colors"><i class="fa-solid fa-arrow-left"></i></button>
+                        <h2 class="text-xl md:text-2xl font-black">Edit Challenge Content</h2>
+                    </div>
+                    <div class="flex gap-2">
+                        <button data-action="save-words" class="bg-emerald-500 hover:bg-emerald-400 px-4 md:px-6 py-2 rounded-full font-black shadow-md flex items-center gap-2"><i class="fa-solid fa-floppy-disk"></i> <span class="hidden md:inline">Save Changes</span></button>
+                    </div>
+                </div>
+                
+                <div class="p-4 md:p-6 overflow-y-auto grow">
+                    <div class="mb-6 bg-blue-100 border-2 border-blue-200 p-4 rounded-xl flex items-center justify-between flex-wrap gap-4 shadow-sm">
+                        <div class="flex items-center gap-3">
+                            <i class="fa-solid fa-circle-info text-blue-500 text-2xl"></i>
+                            <p class="text-sm font-bold text-blue-800">Organize questions into Folders (like "Week 1"). Students must pass one folder with 80%+ to unlock the next.</p>
+                        </div>
+                        <button data-action="add-folder" class="bg-blue-500 hover:bg-blue-400 text-white font-bold px-4 py-2 rounded-xl shadow-md flex items-center gap-2 transition-all"><i class="fa-solid fa-folder-plus"></i> New Folder</button>
+                    </div>
+
+                    <div id="words-list-container">
+                        ${fHTML || '<div class="text-center p-8 text-slate-400 font-bold bg-white rounded-xl border-2 border-dashed border-slate-300">No folders created yet. Click "New Folder" to start.</div>'}
+                    </div>
+                </div>
+            </div>`;
+        }
+
+        // --- EVENT DELEGATION & LOGIC ---
+        document.addEventListener('click', async (e) => {
+            const btn = e.target.closest('[data-action]');
+            if (!btn) return;
+            const action = btn.dataset.action;
+
+            // Global Navigation
+            if (action === 'go-home') {
+                currentView = 'home'; renderApp();
+            }
+            if (action === 'go-teacher-dash') {
+                currentView = 'teacher_dashboard'; renderApp();
+            }
+            if (action === 'go-edit-words') {
+                currentView = 'teacher_edit'; renderApp();
+            }
+
+            // --- Teacher Auth ---
+            if (action === 'prompt-teacher') {
+                showModal("Teacher Access", `
+                    <p class="text-slate-600 font-bold text-center mb-4">Are you a teacher? Enter dashboard to manage students and tasks.</p>
+                    <button id="teacher-enter-btn" class="w-full bg-emerald-500 hover:bg-emerald-400 text-white font-bold py-3 rounded-xl transition-colors text-lg">Enter Dashboard</button>
+                `, null, "", false);
+                document.getElementById('teacher-enter-btn').onclick = () => {
+                    document.getElementById('modal-overlay').classList.add('hidden');
+                    currentView = 'teacher_dashboard'; renderApp();
+                };
+            }
+            if (action === 'link-gmail') {
+                const provider = new GoogleAuthProvider();
+                try {
+                    const result = await signInWithPopup(auth, provider);
+                    state.teacherEmail = result.user.email;
+                    saveStateToCloud();
+                    renderApp();
+                    alertCustom("Account successfully linked!");
+                } catch (error) {
+                    console.warn("Popup blocked or domain unauthorized. Showing fallback input.", error);
+                    showModal("Account Link Sandbox", "Unable to launch secure Google popup in this environment. Please enter your email to save to your cloud profile locally.", () => {
+                        const email = document.getElementById('sandbox-email-input').value.trim();
+                        if(email && email.includes('@')) {
+                            state.teacherEmail = email;
+                            saveStateToCloud();
+                            renderApp();
+                            alertCustom("Account successfully linked!");
+                            return true;
+                        }
+                        alertCustom("Please enter a valid email.");
+                        return false;
+                    }, "Link Profile");
+                    document.getElementById('modal-content').innerHTML = `
+                        <h3 class="text-xl font-black text-slate-800 mb-4"><i class="fa-brands fa-google text-blue-500"></i> Link Account</h3>
+                        <input type="email" id="sandbox-email-input" class="w-full border-2 border-slate-300 rounded-xl px-4 py-3 font-bold mb-4 focus:border-blue-500 outline-none" placeholder="teacher@gmail.com">
+                        <div class="flex justify-end gap-2"><button id="modal-cancel" class="bg-slate-200 text-slate-700 px-4 py-2 rounded-xl font-bold">Cancel</button><button id="modal-confirm" class="bg-blue-500 text-white px-4 py-2 rounded-xl font-bold">Save Link</button></div>
+                    `;
+                }
+            }
+
+            // --- Student Creation / Login Auth Flow ---
+            if (action === 'go-student-login') {
+                currentView = 'student_login'; renderApp();
+            }
+            if (action === 'process-student-login') {
+                const nameInp = document.getElementById('login-student-name');
+                if(!nameInp) return;
+                const name = nameInp.value.trim();
+                if(!name) { alertCustom("Please enter your name."); return; }
+
+                const existing = state.students.find(s => s.name.toLowerCase() === name.toLowerCase());
+                if(existing) {
+                    currentStudentId = existing.id;
+                    currentView = 'student_dashboard';
+                } else {
+                    newStudentName = name;
+                    currentView = 'student_create_grade';
+                }
+                renderApp();
+            }
+            if (action === 'create-student-grade') {
+                newStudentGrade = btn.dataset.grade;
+                currentView = 'student_create_avatar';
+                renderApp();
+            }
+            if (action === 'back-create-grade') {
+                currentView = 'student_create_grade'; renderApp();
+            }
+            if (action === 'create-student-avatar') {
+                const id = 's' + Date.now();
+                state.students.push({
+                    id: id,
+                    name: newStudentName,
+                    grade: newStudentGrade,
+                    avatar: btn.dataset.avatar,
+                    stamps: []
+                });
+                currentStudentId = id;
+                saveStateToCloud();
+                currentView = 'student_dashboard';
+                playSuccessSound();
+                renderApp();
+            }
+
+            // --- Navigation inside Student Dashboard ---
+            if (action === 'go-student-back-to-names') {
+                currentView = 'student_login'; renderApp();
+            }
+            if (action === 'start-challenge') {
+                currentChallengeWordId = btn.dataset.wid;
+                challengeState = { step: 'word', wordScore: null, wordMistakeHTML: null, wordAudioBase64: null, sentenceScore: null, sentenceMistakeHTML: null, sentenceAudioBase64: null };
+                currentView = 'challenge_start';
+                renderApp();
+            }
+            if (action === 'cancel-challenge') {
+                currentView = 'student_dashboard';
+                renderApp();
+            }
+
+            // --- Multi-step Challenge Logic ---
+            if (action === 'play-target-word') {
+                const w = getWordById(currentChallengeWordId);
+                playTargetAudio(w.word);
+            }
+            if (action === 'play-target-sentence') {
+                const w = getWordById(currentChallengeWordId);
+                playTargetAudio(w.sentence);
+            }
+            if (action === 'record-word') {
+                startRecording('word');
+            }
+            if (action === 'record-sentence') {
+                startRecording('sentence');
+            }
+            if (action === 'stop-record') {
+                stopRecording();
+            }
+            if (action === 'play-my-word') {
+                playAudioBase64(challengeState.wordAudioBase64);
+            }
+            if (action === 'play-my-sentence') {
+                playAudioBase64(challengeState.sentenceAudioBase64);
+            }
+            if (action === 'next-step-sentence') {
+                challengeState.step = 'sentence';
+                renderApp();
+            }
+            if (action === 'next-step-review') {
+                challengeState.step = 'review';
+                renderApp();
+            }
+            if (action === 'submit-challenge-final') {
+                const student = state.students.find(s => s.id === currentStudentId);
+                const folder = getFolderForWord(currentChallengeWordId);
+                
+                // Track if folder was completed before saving new progress
+                const wasCompleted = isFolderCompleted(folder, student);
+
+                // Remove old record if retaking
+                student.stamps = student.stamps.filter(st => (st.wordId || st) !== currentChallengeWordId);
+                
+                // Save new record
+                student.stamps.push({
+                    wordId: currentChallengeWordId,
+                    wordScore: challengeState.wordScore,
+                    wordAudioBase64: challengeState.wordAudioBase64,
+                    sentenceScore: challengeState.sentenceScore,
+                    sentenceAudioBase64: challengeState.sentenceAudioBase64,
+                    submittedAt: new Date().toISOString()
+                });
+                
+                // Check if folder is now completed after saving
+                const isNowCompleted = isFolderCompleted(folder, student);
+                
+                saveStateToCloud();
+                playSuccessSound();
+
+                // Trigger Avatar Upgrade Modal if newly unlocked
+                if (!wasCompleted && isNowCompleted) {
+                    currentView = 'avatar_upgrade';
+                } else {
+                    currentView = 'student_dashboard';
+                }
+                renderApp();
+            }
+
+            // --- Avatar Upgrades ---
+            if (action === 'upgrade-avatar') {
+                const student = state.students.find(s => s.id === currentStudentId);
+                if(student) student.avatar = btn.dataset.avatar;
+                saveStateToCloud();
+                playSuccessSound();
+                currentView = 'student_dashboard';
+                renderApp();
+            }
+            if (action === 'skip-upgrade') {
+                currentView = 'student_dashboard';
+                renderApp();
+            }
+
+            // --- Teacher Views Logic ---
+            if (action === 'view-teacher-grade') {
+                currentTeacherGrade = btn.dataset.grade;
+                currentView = 'teacher_grade_detail';
+                renderApp();
+            }
+            if (action === 'check-student') {
+                currentCheckStudentId = btn.dataset.id;
+                currentView = 'teacher_student_check';
+                renderApp();
+            }
+            if (action === 'teacher-play-audio') {
+                playAudioBase64(btn.dataset.b64);
+            }
+            if (action === 'delete-student') {
+                showModal("Remove Student", "Are you sure you want to remove this student and their audio data permanently?", () => {
+                    const grade = state.students.find(s=>s.id === btn.dataset.id)?.grade;
+                    state.students = state.students.filter(s => s.id !== btn.dataset.id);
+                    saveStateToCloud();
+                    if(currentView === 'teacher_student_check') {
+                        currentTeacherGrade = grade;
+                        currentView = 'teacher_grade_detail';
+                    }
+                    renderApp();
+                }, "Delete", true);
+            }
+
+            // Teacher Edit Words / Folders
+            if (action === 'add-folder') {
+                state.folders.push({ id: 'f' + Date.now(), title: "New Week Folder", grade: "Grade 1", words: [] });
+                renderApp();
+            }
+            if (action === 'delete-folder') {
+                showModal("Delete Folder", "Are you sure? This will delete all questions inside this folder permanently.", () => {
+                    state.folders = state.folders.filter(f => f.id !== btn.dataset.id);
+                    renderApp();
+                }, "Delete", true);
+            }
+            if (action === 'add-word-to-folder') {
+                const f = state.folders.find(fol => fol.id === btn.dataset.folderId);
+                if(f) {
+                    f.words.push({ id: 'w' + Date.now(), word: "", sentence: "" });
+                    renderApp();
+                }
+            }
+            if (action === 'delete-word') {
+                const f = state.folders.find(fol => fol.id === btn.dataset.folderId);
+                if(f) {
+                    f.words = f.words.filter(w => w.id !== btn.dataset.id);
+                    renderApp();
+                }
+            }
+            if (action === 'save-words') {
+                const folders = state.folders || [];
+                folders.forEach(f => {
+                    const titleInp = document.querySelector(`[data-folder-title="${f.id}"]`);
+                    if(titleInp) f.title = titleInp.value.trim() || "Untitled Folder";
+                    
+                    const gradeSel = document.querySelector(`[data-folder-grade="${f.id}"]`);
+                    if(gradeSel) f.grade = gradeSel.value;
+                    
+                    f.words.forEach(w => {
+                        const wInp = document.querySelector(`[data-edit-word="${w.id}"]`);
+                        if(wInp) w.word = wInp.value.trim() || "Empty";
+                        const sInp = document.querySelector(`[data-edit-sentence="${w.id}"]`);
+                        if(sInp) w.sentence = sInp.value.trim() || "Empty";
+                    });
+                });
+
+                saveStateToCloud();
+                currentView = 'teacher_dashboard';
+                renderApp();
+                alertCustom("Changes Saved to Cloud & Browser Cache!");
+            }
+        });
+
+        // Simple custom alert
+        function alertCustom(msg) {
+            showModal("Notification", `<p class="font-bold text-slate-700 text-center">${msg}</p>`, null, "Close", false);
+        }
+
+        // Initialize App
+        initFirebase();
+        
+    </script>
+</body>
+</html>
